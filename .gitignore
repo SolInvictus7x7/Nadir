@@ -1,0 +1,11 @@
+.agents
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage

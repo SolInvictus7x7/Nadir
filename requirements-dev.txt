@@ -1,0 +1,5 @@
+-r requirements.txt
+
+# Development and quality-assurance tools
+pytest>=9.2.0,<10
+ruff>=0.17.6,<0.18
