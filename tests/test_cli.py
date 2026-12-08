@@ -12,9 +12,10 @@ import uvicorn
 
 from nadir.cli import MISSING_AUDIT_PATH_MESSAGE, main
 from nadir.config import ENV_NADIR_HOME, ENV_NADIR_RUNTIME_DIR
-from nadir.locking import remove_control_token, write_control_token
+from nadir.locking import AuditLock, remove_control_token, write_control_token
 from nadir.models import (
     AuditResult,
+    AuditSource,
     AuditVerdictKind,
     ExitCode,
     NadirConfig,
@@ -173,3 +174,20 @@ def test_nad_status_and_listen_against_live_local_server(
         after_out = capsys.readouterr()
         assert status_after == int(ExitCode.OK)
         assert str(repo) in after_out.out
+
+        # Non-git directory -> HTTP 400 propagated as NO_GIT_REPO
+        plain_dir = tmp_path / "plain_folder"
+        plain_dir.mkdir()
+        monkeypatch.chdir(plain_dir)
+        no_git_code = main(["listen"])
+        no_git_err = capsys.readouterr().err
+        assert no_git_code == int(ExitCode.ERROR)
+        assert "NO_GIT_REPO" in no_git_err
+
+        # Active audit lock -> HTTP 409 propagated as AUDIT_IN_PROGRESS_CONFLICT
+        monkeypatch.chdir(repo)
+        with AuditLock(repo, AuditSource.CLI, runtime_dir=runtime_dir):
+            busy_code = main(["listen"])
+        busy_err = capsys.readouterr().err
+        assert busy_code == int(ExitCode.ERROR)
+        assert "AUDIT_IN_PROGRESS_CONFLICT" in busy_err

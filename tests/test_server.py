@@ -128,15 +128,16 @@ def test_control_routes_enforce_auth_origin_host_and_lock_conflict(
         )
         assert origin_resp.status_code == 403
 
-        # Non-loopback Host header -> 403
-        bad_host_resp = client.get(
-            CONTROL_STATUS_PATH,
-            headers={
-                "Authorization": f"Bearer {TEST_TOKEN}",
-                "Host": "evil.example:62347",
-            },
-        )
-        assert bad_host_resp.status_code == 403
+        # Non-loopback, empty, or malformed Host header -> 403
+        for invalid_host in ("evil.example:62347", "", "[::1"):
+            bad_host_resp = client.get(
+                CONTROL_STATUS_PATH,
+                headers={
+                    "Authorization": f"Bearer {TEST_TOKEN}",
+                    "Host": invalid_host,
+                },
+            )
+            assert bad_host_resp.status_code == 403
 
         # Non-git directory -> 400 NO_GIT_REPO
         plain_dir = tmp_path / "not_a_repo"

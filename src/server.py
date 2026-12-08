@@ -222,11 +222,13 @@ def _verify_control_request(
             status_code=403,
         )
 
-    host_header = request.headers.get("host", "")
-    hostname = host_header.partition(":")[0].strip().lower()
+    host_header = request.headers.get("host", "").strip()
     if host_header.startswith("["):
-        hostname = host_header.partition("]")[0] + "]"
-    if hostname and hostname not in LOOPBACK_HOSTS:
+        host_part, sep, _ = host_header.partition("]")
+        hostname = (host_part + sep).lower() if sep else ""
+    else:
+        hostname = host_header.partition(":")[0].strip().lower()
+    if hostname not in LOOPBACK_HOSTS:
         return _error_json(
             NadirErrorCode.UNAUTHORIZED_CONTROL_REQUEST,
             f"Unexpected non-loopback Host header '{host_header}'.",

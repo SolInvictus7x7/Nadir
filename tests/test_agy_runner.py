@@ -226,3 +226,71 @@ def test_runner_missing_executable_and_timeout(
         asyncio.run(run_agy_audit("Audit", tmp_path, fast_cfg))
     assert timeout_exc.value.code == NadirErrorCode.AUDITOR_TIMEOUT
     assert os.path.isdir(tmp_path)
+
+
+def test_runner_fallback_response_json_and_missing_result_event(
+    tmp_path: Path,
+) -> None:
+    fallback_dir = tmp_path / "fallback_ok"
+    fallback_dir.mkdir()
+    fallback_cli = _create_fake_agy(
+        fallback_dir,
+        """
+import json, sys
+sys.stdin.read()
+print(
+    json.dumps(
+        {
+            "event": "result",
+            "result": {
+                "status": "SUCCESS",
+                "response": json.dumps({"verdict": "APPROVED", "feedback": ""}),
+            },
+        }
+    ),
+    flush=True,
+)
+""",
+    )
+    verdict, _, _ = asyncio.run(
+        run_agy_audit("Audit", fallback_dir, _cfg_with_cli(fallback_cli))
+    )
+    assert verdict.verdict == AuditVerdictKind.APPROVED
+
+    bad_json_dir = tmp_path / "bad_json"
+    bad_json_dir.mkdir()
+    bad_json_cli = _create_fake_agy(
+        bad_json_dir,
+        """
+import json, sys
+sys.stdin.read()
+print(
+    json.dumps(
+        {
+            "event": "result",
+            "result": {"status": "SUCCESS", "response": "Not valid JSON"},
+        }
+    ),
+    flush=True,
+)
+""",
+    )
+    with pytest.raises(NadirError) as bad_json_exc:
+        asyncio.run(run_agy_audit("Audit", bad_json_dir, _cfg_with_cli(bad_json_cli)))
+    assert bad_json_exc.value.code == NadirErrorCode.INVALID_VERDICT
+
+    no_result_dir = tmp_path / "no_result"
+    no_result_dir.mkdir()
+    no_result_cli = _create_fake_agy(
+        no_result_dir,
+        """
+import json, sys
+sys.stdin.read()
+print(json.dumps({"event": "init", "init": {}}), flush=True)
+""",
+    )
+    with pytest.raises(NadirError) as no_res_exc:
+        asyncio.run(
+            run_agy_audit("Audit", no_result_dir, _cfg_with_cli(no_result_cli))
+        )
+    assert no_res_exc.value.code == NadirErrorCode.AUDITOR_FAILED

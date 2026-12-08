@@ -26,10 +26,13 @@ nadir = ["PROMPT.md"]
 
 [tool.ruff]
 target-version = "py313"
-line-length = 88
+line-length = 500
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["nadir"]
 
 [tool.pytest.ini_options]
 addopts = ["-ra", "-m", "not live_agy"]

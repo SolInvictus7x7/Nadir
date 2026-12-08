@@ -1,6 +1,7 @@
 .agents
 .clinerules
 .vscode
+*.egg-info/
 
 # Python
 __pycache__/
