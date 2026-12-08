@@ -13,7 +13,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .config import load_prompt
+from .config import load_prompt, resolve_nadir_home
 from .errors import NadirError
 from .git_inspector import discover_git_root, has_uncommitted_changes
 from .locking import (
@@ -193,6 +193,7 @@ async def serve_async(
         f"http://{config.server.host}:{config.server.port}{config.server.mcp_path}"
     )
     logger.info("Starting Nadir MCP server at %s", endpoint)
+    logger.info("Nadir home: %s", resolve_nadir_home())
     logger.info(
         "Active project: None (run `nad listen` inside your project directory)"
     )

@@ -6,7 +6,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .config import load_config
+from .config import load_config, resolve_nadir_home
 from .control_client import fetch_server_status, register_listen_target
 from .errors import NadirError
 from .models import AuditSource, AuditVerdictKind, ExitCode, NadirConfig
@@ -125,6 +125,7 @@ def _cmd_status(config: NadirConfig) -> int:
     print(f"Project: {active}")
     print(f"Audit:   {busy}")
     print(f"Model:   {status.model}")
+    print(f"Home:    {resolve_nadir_home()}")
     return int(ExitCode.OK)
 
 

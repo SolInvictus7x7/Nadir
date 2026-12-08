@@ -2,6 +2,8 @@
 .clinerules
 .vscode
 *.egg-info/
+build/
+dist/
 
 # Python
 __pycache__/

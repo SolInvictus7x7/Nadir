@@ -16,33 +16,27 @@ When an agent edits or adds code, it calls Nadir's single `audit` tool. Nadir ve
 
 ## Installation
 
-1. Clone this repository and create a virtual environment:
+Install `nad` globally straight from GitHub :
 
-   ```bash
-   python -m venv .venv
-   ```
+- **Recommended (`uv` or `pipx` — isolated environment, adds `nad` to `PATH` automatically):**
+  ```bash
+  uv tool install git+https://github.com/solinvictus7x7/Nadir.git
+  ```
+  or
+  ```bash
+  pipx install git+https://github.com/solinvictus7x7/Nadir.git
+  ```
 
-2. Install Nadir in editable mode inside `.venv`:
-
-   - **Windows (PowerShell):**
-     ```powershell
-     .\.venv\Scripts\pip install -e .
-     ```
-   - **macOS / Linux:**
-     ```bash
-     ./.venv/bin/pip install -e .
-     ```
-
-3. Make the `nad` command reachable from any project terminal (choose one):
-   - **Editable tool install (recommended if you use `uv` or `pipx`):**
-     ```bash
-     uv tool install -e .
-     ```
-     or
-     ```bash
-     pipx install -e .
-     ```
-     Editing `config.toml` or `src/PROMPT.md` in this repository takes effect immediately without reinstalling.
+- **Using `pip` directly (no `uv` or `pipx` required, installs into your active Python environment):**
+  ```bash
+  pip install git+https://github.com/solinvictus7x7/Nadir.git
+  ```
+To upgrade later (your `~/.nadir/` customizations are preserved):
+```bash
+uv tool upgrade nadir
+# or: pipx upgrade nadir
+# or: pip install --upgrade git+https://github.com/solinvictus7x7/Nadir.git
+```
 
 ---
 
@@ -50,7 +44,7 @@ When an agent edits or adds code, it calls Nadir's single `audit` tool. Nadir ve
 
 ### 1. Register the MCP Server
 
-Copy the server entry from `templates/mcp_config.json` into your global Antigravity MCP configuration file (`~/.gemini/config/mcp_config.json`):
+Add the following server entry (also available in `templates/mcp_config.json`) into your global Antigravity MCP configuration file (`~/.gemini/config/mcp_config.json`):
 
 ```json
 {
@@ -68,17 +62,26 @@ Copy the server entry from `templates/mcp_config.json` into your global Antigrav
 }
 ```
 
-- If you change `port` in `config.toml`, update `serverUrl` to match.
-- **`timeoutSeconds: -1`** turns off Antigravity's default 3-minute client cutoff so `auditor.timeout_seconds` in `config.toml` (default `900` seconds / 15 minutes) controls audit duration from a single place.
+- If you change `port` in `~/.nadir/config.toml`, update `serverUrl` to match.
+- **`timeoutSeconds: -1`** turns off Antigravity's default 3-minute client cutoff so `auditor.timeout_seconds` in `~/.nadir/config.toml` (default `900` seconds / 15 minutes) controls audit duration from a single place.
 - **`eager: true`** pre-registers the single `audit` tool so the coding agent calls it in one turn.
 
 > **Note:** If you open Antigravity before starting `nad serve`, Antigravity may mark the `nadir` server as disconnected until you run **Restart** in `/mcp` (CLI) or **Customizations > Installed > MCP Servers > Restart** (App/IDE).
 
 ### 2. Add the Main-Agent Rule
 
-Copy the contents of `templates/nadir_rules_template.md` into your global Antigravity rules (`~/.gemini/config/GEMINI.md`) or your workspace rules (`.agents/rules/AGENTS.md`):
+Add the following rule (also available in `templates/nadir_rules_template.md`) into your agent's rules:
 
-> If you have made changes or additions to code, ALWAYS call Nadir MCP tool. If you made changes but didn't touch or generate code, DO NOT call Nadir.
+```markdown
+# Nadir Code Quality Gate
+
+If you have made changes or additions to code, ALWAYS call Nadir MCP tool. If you made changes but didn't touch or generate code, DO NOT call Nadir.
+
+- Pass a brief summary of the task and the code changes you made in the `comments` argument when calling `audit`.
+- If Nadir returns `APPROVED`, you may output your final response and end the task.
+- If Nadir returns `REJECTED`, fix every issue described in Nadir's feedback and call Nadir again. Do not finish the task until Nadir returns `APPROVED`.
+- If Nadir returns an `ERROR` (for example, no active project registered or clean working tree), either resolve the setup issue (such as running `nad listen` in the project directory) or finish by clearly reporting the Nadir error to the user.
+```
 
 ---
 
@@ -101,7 +104,7 @@ Locates the Git repository for that folder (including worktrees or a single nest
 ```bash
 nad status
 ```
-Prints whether `nad serve` is reachable, which Git repository is currently registered, whether an audit is running, and which model is configured.
+Prints whether `nad serve` is reachable, which Git repository is currently registered, whether an audit is running, which model is configured, and which Nadir home directory is active.
 
 ### Run a Manual Audit
 ```bash
@@ -114,10 +117,11 @@ Runs the exact same pre-flight checks and read-only auditor pipeline directly fr
 
 ## Configuration & Customizing the Audit Prompt
 
-Edit files directly inside this cloned repository:
+On first run, `nad` automatically creates `~/.nadir/` seeded with the default configuration and audit prompt (override this directory with the `NADIR_HOME` environment variable):
 
-- **`config.toml`:** Change server port, default model, auditor timeout, nested Git scan depth, or guardrail options. Restart `nad serve` after editing `config.toml`.
-- **`src/PROMPT.md`:** Edit the audit instructions and rejection criteria directly. `src/PROMPT.md` is reloaded from disk on every audit run — no `nad serve` restart required.
+- **`~/.nadir/config.toml`:** Change server port, default model, auditor timeout, nested Git scan depth, or guardrail options. Restart `nad serve` after editing `config.toml`.
+- **`~/.nadir/PROMPT.md`:** Edit the audit instructions and rejection criteria directly. `PROMPT.md` is reloaded from disk on every audit run — no `nad serve` restart required.
+- To reset either file to its packaged default, delete the file and run any `nad` command.
 
 ---
 
@@ -133,9 +137,10 @@ Nadir enforces auditor restrictions in code rather than relying on prompt instru
 
 ## Development & Testing
 
-Install development dependencies:
+Clone the repository, create a virtual environment, and install Nadir in editable mode with development dependencies:
 ```bash
-pip install -r requirements-dev.txt
+python -m venv .venv
+pip install -e . -r requirements-dev.txt
 ```
 
 Run the linter and fast offline test suite:

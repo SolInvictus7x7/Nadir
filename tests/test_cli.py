@@ -11,7 +11,12 @@ import pytest
 import uvicorn
 
 from nadir.cli import MISSING_AUDIT_PATH_MESSAGE, main
-from nadir.config import ENV_NADIR_HOME, ENV_NADIR_RUNTIME_DIR
+from nadir.config import (
+    CONFIG_FILENAME,
+    ENV_NADIR_HOME,
+    ENV_NADIR_RUNTIME_DIR,
+    PROMPT_FILENAME,
+)
 from nadir.locking import AuditLock, remove_control_token, write_control_token
 from nadir.models import (
     AuditResult,
@@ -34,19 +39,19 @@ def _setup_temp_nadir_home(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     port: int,
-) -> tuple[Path, NadirConfig]:
+) -> tuple[Path, Path, NadirConfig]:
     home = tmp_path / "nadir_home"
-    (home / "src").mkdir(parents=True)
-    (home / "config.toml").write_text(
-        f'[server]\nport = {port}\n',
+    home.mkdir(parents=True)
+    (home / CONFIG_FILENAME).write_text(
+        f"[server]\nport = {port}\n",
         encoding="utf-8",
     )
-    (home / "src" / "PROMPT.md").write_text("Audit instructions.", encoding="utf-8")
+    (home / PROMPT_FILENAME).write_text("Audit instructions.", encoding="utf-8")
 
     runtime_dir = tmp_path / "runtime"
     monkeypatch.setenv(ENV_NADIR_HOME, str(home))
     monkeypatch.setenv(ENV_NADIR_RUNTIME_DIR, str(runtime_dir))
-    return runtime_dir, NadirConfig(server=ServerConfig(port=port))
+    return home.resolve(), runtime_dir, NadirConfig(server=ServerConfig(port=port))
 
 
 @contextmanager
@@ -149,7 +154,7 @@ def test_nad_status_and_listen_against_live_local_server(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     port = _find_free_port()
-    runtime_dir, cfg = _setup_temp_nadir_home(tmp_path, monkeypatch, port)
+    home, runtime_dir, cfg = _setup_temp_nadir_home(tmp_path, monkeypatch, port)
     repo = make_git_repo("listen_repo")
 
     # Offline -> status exits 1
@@ -163,6 +168,7 @@ def test_nad_status_and_listen_against_live_local_server(
         before_out = capsys.readouterr()
         assert status_before == int(ExitCode.OK)
         assert "None" in before_out.out
+        assert str(home) in before_out.out
 
         monkeypatch.chdir(repo)
         listen_code = main(["listen"])

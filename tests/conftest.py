@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from nadir.config import ENV_NADIR_HOME
 
 def init_git_repo(repo_dir: Path, *, with_initial_commit: bool = True) -> Path:
     """Initialize a real Git repository in `repo_dir` with local test identity."""
@@ -28,6 +29,16 @@ def init_git_repo(repo_dir: Path, *, with_initial_commit: bool = True) -> Path:
             check=True,
         )
     return repo_dir.resolve()
+
+@pytest.fixture(autouse=True)
+def isolate_nadir_home(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """Keep tests isolated from the real user `~/.nadir` directory."""
+    home = tmp_path / ".nadir"
+    monkeypatch.setenv(ENV_NADIR_HOME, str(home))
+    return home
 
 
 @pytest.fixture
