@@ -1,0 +1,30 @@
+[server]
+host = "127.0.0.1"
+port = 62347
+mcp_path = "/mcp"
+tool_name = "audit"
+
+[auditor]
+cli_command = "agy"
+model = "gemini-4-hydrogen-xhigh"
+# Default 15 minutes (900 seconds); adjust for larger or smaller repositories
+timeout_seconds = 900
+max_status_lines_in_prompt = 100
+max_diff_stat_lines_in_prompt = 100
+
+[git]
+max_nested_depth = 1
+ignored_scan_dirs = [
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".agents",
+    ".git",
+    "dist",
+    "build",
+]
+
+[guardrails]
+enable_terminal_sandbox = false
+verify_no_repo_changes_after_audit = true

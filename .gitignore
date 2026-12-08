@@ -1,4 +1,6 @@
 .agents
+.clinerules
+.vscode
 
 # Python
 __pycache__/
