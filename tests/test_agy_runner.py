@@ -6,6 +6,7 @@ import os
 import stat
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,9 +14,11 @@ from nadir.agy_runner import run_agy_audit
 from nadir.errors import NadirError
 from nadir.models import (
     AuditorConfig,
+    AuditVerdict,
     AuditVerdictKind,
     NadirConfig,
     NadirErrorCode,
+    TokenUsage,
 )
 
 
@@ -48,6 +51,28 @@ def _cfg_with_cli(cli_path: Path, *, timeout_seconds: int = 30) -> NadirConfig:
             timeout_seconds=timeout_seconds,
         )
     )
+
+
+def _run_fake_agy_event(
+    tmp_path: Path,
+    event_payload: dict[str, Any],
+    *,
+    subdir: str | None = None,
+    exit_code: int = 0,
+) -> tuple[AuditVerdict, float | None, TokenUsage | None]:
+    """Generate a fake `agy` script emitting one JSON event and run `run_agy_audit`."""
+    work_dir = tmp_path / subdir if subdir is not None else tmp_path
+    work_dir.mkdir(parents=True, exist_ok=True)
+    serialized_event = json.dumps(event_payload)
+    script_lines = [
+        "import sys",
+        "sys.stdin.read()",
+        f"print({serialized_event!r}, flush=True)",
+    ]
+    if exit_code != 0:
+        script_lines.append(f"sys.exit({int(exit_code)})")
+    fake_cli = _create_fake_agy(work_dir, "\n".join(script_lines) + "\n")
+    return asyncio.run(run_agy_audit("Audit", work_dir, _cfg_with_cli(fake_cli)))
 
 
 def test_runner_parses_structured_verdict_and_cleans_temp_files(
@@ -121,74 +146,44 @@ print(
 
 
 def test_runner_rejects_empty_feedback_on_rejected_verdict(tmp_path: Path) -> None:
-    fake = _create_fake_agy(
-        tmp_path,
-        """
-import json, sys
-sys.stdin.read()
-print(
-    json.dumps(
-        {
-            "event": "result",
-            "result": {
-                "status": "SUCCESS",
-                "structured_output": {"verdict": "REJECTED", "feedback": "   "},
-            },
-        }
-    ),
-    flush=True,
-)
-""",
-    )
     with pytest.raises(NadirError) as exc:
-        asyncio.run(run_agy_audit("Audit", tmp_path, _cfg_with_cli(fake)))
+        _run_fake_agy_event(
+            tmp_path,
+            {
+                "event": "result",
+                "result": {
+                    "status": "SUCCESS",
+                    "structured_output": {"verdict": "REJECTED", "feedback": "   "},
+                },
+            },
+        )
     assert exc.value.code == NadirErrorCode.INVALID_VERDICT
 
 
 def test_runner_surfaces_cli_errors_and_denied_actions(tmp_path: Path) -> None:
-    err_cli = _create_fake_agy(
-        tmp_path,
-        """
-import json, sys
-sys.stdin.read()
-print(
-    json.dumps(
-        {"event": "result", "result": {"status": "ERROR", "error": "quota reached"}}
-    ),
-    flush=True,
-)
-sys.exit(1)
-""",
-    )
     with pytest.raises(NadirError) as err_exc:
-        asyncio.run(run_agy_audit("Audit", tmp_path, _cfg_with_cli(err_cli)))
+        _run_fake_agy_event(
+            tmp_path,
+            {"event": "result", "result": {"status": "ERROR", "error": "quota reached"}},
+            subdir="cli_error",
+            exit_code=1,
+        )
     assert err_exc.value.code == NadirErrorCode.AUDITOR_FAILED
     assert "quota reached" in err_exc.value.message
 
-    denied_dir = tmp_path / "denied_case"
-    denied_dir.mkdir()
-    denied_cli = _create_fake_agy(
-        denied_dir,
-        """
-import json, sys
-sys.stdin.read()
-print(
-    json.dumps(
-        {
-            "event": "result",
-            "result": {
-                "status": "SUCCESS",
-                "response": "",
-                "denied_actions": [{"action": "command"}],
-            },
-        }
-    ),
-    flush=True,
-)
-""",
-    )
     with pytest.raises(NadirError) as denied_exc:
-        asyncio.run(run_agy_audit("Audit", tmp_path, _cfg_with_cli(denied_cli)))
+        _run_fake_agy_event(
+            tmp_path,
+            {
+                "event": "result",
+                "result": {
+                    "status": "SUCCESS",
+                    "response": "",
+                    "denied_actions": [{"action": "command"}],
+                },
+            },
+            subdir="denied_case",
+        )
     assert denied_exc.value.code == NadirErrorCode.AUDITOR_FAILED
 
 
@@ -228,69 +223,42 @@ def test_runner_missing_executable_and_timeout(
     assert os.path.isdir(tmp_path)
 
 
-def test_runner_fallback_response_json_and_missing_result_event(
-    tmp_path: Path,
-) -> None:
-    fallback_dir = tmp_path / "fallback_ok"
-    fallback_dir.mkdir()
-    fallback_cli = _create_fake_agy(
-        fallback_dir,
-        """
-import json, sys
-sys.stdin.read()
-print(
-    json.dumps(
+def test_runner_parses_fallback_response_json(tmp_path: Path) -> None:
+    verdict, _, _ = _run_fake_agy_event(
+        tmp_path,
         {
             "event": "result",
             "result": {
                 "status": "SUCCESS",
                 "response": json.dumps({"verdict": "APPROVED", "feedback": ""}),
             },
-        }
-    ),
-    flush=True,
-)
-""",
-    )
-    verdict, _, _ = asyncio.run(
-        run_agy_audit("Audit", fallback_dir, _cfg_with_cli(fallback_cli))
+        },
     )
     assert verdict.verdict == AuditVerdictKind.APPROVED
 
-    bad_json_dir = tmp_path / "bad_json"
-    bad_json_dir.mkdir()
-    bad_json_cli = _create_fake_agy(
-        bad_json_dir,
-        """
-import json, sys
-sys.stdin.read()
-print(
-    json.dumps(
-        {
-            "event": "result",
-            "result": {"status": "SUCCESS", "response": "Not valid JSON"},
-        }
-    ),
-    flush=True,
-)
-""",
-    )
-    with pytest.raises(NadirError) as bad_json_exc:
-        asyncio.run(run_agy_audit("Audit", bad_json_dir, _cfg_with_cli(bad_json_cli)))
-    assert bad_json_exc.value.code == NadirErrorCode.INVALID_VERDICT
 
-    no_result_dir = tmp_path / "no_result"
-    no_result_dir.mkdir()
-    no_result_cli = _create_fake_agy(
-        no_result_dir,
-        """
-import json, sys
-sys.stdin.read()
-print(json.dumps({"event": "init", "init": {}}), flush=True)
-""",
-    )
-    with pytest.raises(NadirError) as no_res_exc:
-        asyncio.run(
-            run_agy_audit("Audit", no_result_dir, _cfg_with_cli(no_result_cli))
-        )
-    assert no_res_exc.value.code == NadirErrorCode.AUDITOR_FAILED
+@pytest.mark.parametrize(
+    ("event_payload", "expected_code"),
+    [
+        (
+            {
+                "event": "result",
+                "result": {"status": "SUCCESS", "response": "Not valid JSON"},
+            },
+            NadirErrorCode.INVALID_VERDICT,
+        ),
+        (
+            {"event": "init", "init": {}},
+            NadirErrorCode.AUDITOR_FAILED,
+        ),
+    ],
+    ids=["bad_json", "no_result"],
+)
+def test_runner_rejects_invalid_fallback_and_missing_result_event(
+    tmp_path: Path,
+    event_payload: dict[str, Any],
+    expected_code: NadirErrorCode,
+) -> None:
+    with pytest.raises(NadirError) as exc:
+        _run_fake_agy_event(tmp_path, event_payload)
+    assert exc.value.code == expected_code
