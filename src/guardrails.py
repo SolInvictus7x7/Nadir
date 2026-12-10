@@ -63,6 +63,7 @@ DENIED_GIT_MUTATING_SUBCOMMANDS: tuple[str, ...] = (
 
 DENIED_GIT_FLAGS: tuple[str, ...] = (
     "-c",
+    "-C",
     "--config-env",
     "--exec-path",
     "--git-dir",

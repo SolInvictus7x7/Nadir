@@ -1,26 +1,32 @@
 """Integration tests for `nadir.server` Streamable HTTP MCP and `/control/*` routes."""
 
+import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 from starlette.testclient import TestClient
 
-from nadir.locking import AuditLock
+from nadir.errors import NadirError
+from nadir.locking import AuditLock, read_control_token, write_control_token
 from nadir.models import (
     AuditSource,
     AuditVerdict,
     AuditVerdictKind,
     NadirConfig,
     NadirErrorCode,
+    ServerConfig,
     TokenUsage,
 )
 from nadir.server import (
     CONTROL_LISTEN_PATH,
     CONTROL_STATUS_PATH,
+    _bind_server_socket,
     build_starlette_app,
     create_nadir_server,
+    serve_async,
 )
 from nadir.service import AuditService
 
@@ -226,3 +232,22 @@ def test_listen_then_audit_end_to_end_over_streamable_http(
         assert text.startswith("REJECTED\n\nRemove `as any`")
         assert len(seen_prompts) == 1
         assert "Added request handler" in seen_prompts[0]
+
+
+def test_serve_async_preserves_existing_token_when_port_is_in_use(
+    tmp_path: Path,
+) -> None:
+    runtime_dir = tmp_path / "rt"
+    occupied = _bind_server_socket("127.0.0.1", 0)
+    try:
+        occupied.listen(1)
+        port = int(occupied.getsockname()[1])
+        existing_token = write_control_token(port, runtime_dir=runtime_dir)
+
+        cfg = NadirConfig(server=ServerConfig(port=port))
+        with pytest.raises(NadirError) as exc:
+            asyncio.run(serve_async(cfg, runtime_dir=runtime_dir))
+        assert exc.value.code == NadirErrorCode.SERVER_ALREADY_RUNNING
+        assert read_control_token(port, runtime_dir=runtime_dir) == existing_token
+    finally:
+        occupied.close()

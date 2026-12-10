@@ -188,9 +188,19 @@ def read_control_token(port: int, runtime_dir: Path | None = None) -> str:
     return token
 
 
-def remove_control_token(port: int, runtime_dir: Path | None = None) -> None:
+def remove_control_token(
+    port: int,
+    runtime_dir: Path | None = None,
+    *,
+    expected_token: str | None = None,
+) -> None:
     """Delete the ephemeral control-plane token file on server shutdown."""
+    path = token_file_path(port, runtime_dir)
     try:
-        token_file_path(port, runtime_dir).unlink(missing_ok=True)
+        if expected_token is not None and path.is_file():
+            current = path.read_text(encoding="utf-8").strip()
+            if not secrets.compare_digest(current, expected_token):
+                return
+        path.unlink(missing_ok=True)
     except OSError:
         pass

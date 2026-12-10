@@ -2,6 +2,8 @@ import asyncio
 import json
 import logging
 import secrets
+import socket
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -168,47 +170,72 @@ def build_starlette_app(mcp: MCPServer, config: NadirConfig) -> Starlette:
     )
 
 
+def _bind_server_socket(host: str, port: int) -> socket.socket:
+    """Bind the listening TCP socket exclusively before publishing a control token."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    if sys.platform == "win32":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    else:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((host, port))
+    except OSError as err:
+        sock.close()
+        raise NadirError(
+            NadirErrorCode.SERVER_ALREADY_RUNNING,
+            f"Port {port} on {host} is already in use ({err}). "
+            "Check if `nad serve` is already running.",
+        ) from err
+    return sock
+
 async def serve_async(
     config: NadirConfig,
     runtime_dir: Path | None = None,
     prompt_path: Path | None = None,
 ) -> None:
-    """Validate prompt availability, publish control token, and run Uvicorn."""
+    """Validate prompt availability, bind the port, publish control token, and run Uvicorn."""
     load_prompt(prompt_path)
+    bound_socket = _bind_server_socket(config.server.host, config.server.port)
     token = write_control_token(config.server.port, runtime_dir=runtime_dir)
-    service = AuditService(
-        config=config,
-        runtime_dir=runtime_dir,
-        prompt_path=prompt_path,
-    )
-    mcp, _, _ = create_nadir_server(
-        config=config,
-        control_token=token,
-        service=service,
-        runtime_dir=runtime_dir,
-    )
-    app = build_starlette_app(mcp, config)
-
-    endpoint = (
-        f"http://{config.server.host}:{config.server.port}{config.server.mcp_path}"
-    )
-    logger.info("Starting Nadir MCP server at %s", endpoint)
-    logger.info("Nadir home: %s", resolve_nadir_home())
-    logger.info(
-        "Active project: None (run `nad listen` inside your project directory)"
-    )
-
-    uvicorn_config = uvicorn.Config(
-        app,
-        host=config.server.host,
-        port=config.server.port,
-        log_level="info",
-    )
-    server = uvicorn.Server(uvicorn_config)
     try:
-        await server.serve()
+        service = AuditService(
+            config=config,
+            runtime_dir=runtime_dir,
+            prompt_path=prompt_path,
+        )
+        mcp, _, _ = create_nadir_server(
+            config=config,
+            control_token=token,
+            service=service,
+            runtime_dir=runtime_dir,
+        )
+        app = build_starlette_app(mcp, config)
+
+        endpoint = (
+            f"http://{config.server.host}:{config.server.port}{config.server.mcp_path}"
+        )
+        logger.info("Starting Nadir MCP server at %s", endpoint)
+        logger.info("Nadir home: %s", resolve_nadir_home())
+        logger.info(
+            "Active project: None (run `nad listen` inside your project directory)"
+        )
+
+        uvicorn_config = uvicorn.Config(
+            app,
+            host=config.server.host,
+            port=config.server.port,
+            log_level="info",
+        )
+        server = uvicorn.Server(uvicorn_config)
+        await server.serve(sockets=[bound_socket])
     finally:
-        remove_control_token(config.server.port, runtime_dir=runtime_dir)
+        bound_socket.close()
+        remove_control_token(
+            config.server.port,
+            runtime_dir=runtime_dir,
+            expected_token=token,
+        )
 
 
 def _verify_control_request(

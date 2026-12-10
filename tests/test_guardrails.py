@@ -69,6 +69,7 @@ def test_policy_allows_read_only_git_commands(safe_command: str) -> None:
         "git branch -m old new",
         "git branch created-branch",
         "git -c core.pager=sh log",
+        "git -C /tmp/other status",
         "git log -c core.pager=sh",
         "git diff --output=leaked.patch",
         "git diff --ext-diff",

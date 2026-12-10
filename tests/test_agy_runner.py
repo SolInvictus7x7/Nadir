@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -217,9 +218,12 @@ def test_runner_missing_executable_and_timeout(
         git=NadirConfig().git,
         guardrails=NadirConfig().guardrails,
     )
+    started = time.monotonic()
     with pytest.raises(NadirError) as timeout_exc:
         asyncio.run(run_agy_audit("Audit", tmp_path, fast_cfg))
+    elapsed = time.monotonic() - started
     assert timeout_exc.value.code == NadirErrorCode.AUDITOR_TIMEOUT
+    assert elapsed < 10.0
     assert os.path.isdir(tmp_path)
 
 

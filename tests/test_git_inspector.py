@@ -119,12 +119,17 @@ def test_inspect_detects_all_uncommitted_states(
     ctx_untracked = inspect_repository(repo_untracked, cfg)
     assert "src/feature/module.py" in ctx_untracked.untracked_files
 
-    # 5. Brand-new zero-commit repository (unborn HEAD)
+    # 5. Brand-new zero-commit repository (unborn HEAD) — untracked and staged
     repo_unborn = make_git_repo("unborn", with_initial_commit=False)
     (repo_unborn / "first.py").write_text("x = 1\n", encoding="utf-8")
     ctx_unborn = inspect_repository(repo_unborn, cfg)
     assert ctx_unborn.has_head is False
     assert "first.py" in ctx_unborn.untracked_files
+
+    subprocess.run(["git", "-C", str(repo_unborn), "add", "first.py"], check=True)
+    ctx_unborn_staged = inspect_repository(repo_unborn, cfg)
+    assert ctx_unborn_staged.has_head is False
+    assert "first.py" in ctx_unborn_staged.staged_diff_stat
 
 
 def test_tree_fingerprint_detects_tracked_and_untracked_mutations(

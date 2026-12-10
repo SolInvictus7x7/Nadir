@@ -72,7 +72,11 @@ def test_control_token_lifecycle(tmp_path: Path) -> None:
     assert len(written) >= 32
     assert read_control_token(62347, runtime_dir=runtime_dir) == written
 
-    remove_control_token(62347, runtime_dir=runtime_dir)
+    # Mismatched expected_token must leave the active server's token untouched.
+    remove_control_token(62347, runtime_dir=runtime_dir, expected_token="wrong-token")
+    assert read_control_token(62347, runtime_dir=runtime_dir) == written
+
+    remove_control_token(62347, runtime_dir=runtime_dir, expected_token=written)
     with pytest.raises(NadirError) as after_exc:
         read_control_token(62347, runtime_dir=runtime_dir)
     assert after_exc.value.code == NadirErrorCode.SERVER_UNREACHABLE

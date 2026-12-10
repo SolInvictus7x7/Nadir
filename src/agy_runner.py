@@ -3,6 +3,8 @@ import json
 import logging
 import os
 import shutil
+import signal
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -66,6 +68,10 @@ async def run_agy_audit(
         ]
         env = {**os.environ, ENV_NADIR_AUDITOR_ACTIVE: "1"}
 
+        spawn_kwargs: dict[str, Any] = {}
+        if sys.platform != "win32":
+            spawn_kwargs["start_new_session"] = True
+
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -75,6 +81,7 @@ async def run_agy_audit(
                 cwd=str(git_root),
                 env=env,
                 limit=STREAM_BUFFER_LIMIT_BYTES,
+                **spawn_kwargs,
             )
         except OSError as err:
             raise NadirError(
@@ -163,9 +170,14 @@ async def _communicate_ndjson(
                 payload = event.get("result")
                 if isinstance(payload, dict):
                     result_payload = payload
-    finally:
-        stderr_bytes = await stderr_task
-        await proc.wait()
+    except BaseException:
+        await _terminate_process(proc)
+        stderr_task.cancel()
+        await asyncio.gather(stderr_task, return_exceptions=True)
+        raise
+
+    stderr_bytes = await stderr_task
+    await proc.wait()
 
     stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
     return result_payload, stderr_text
@@ -185,13 +197,38 @@ def _log_step_progress(step_update: Any) -> None:
 
 
 async def _terminate_process(proc: asyncio.subprocess.Process) -> None:
-    """Kill a running child process cleanly if it is still alive."""
+    """Kill a running child process tree cleanly if it is still alive."""
     if proc.returncode is not None:
         return
-    try:
-        proc.kill()
-    except ProcessLookupError:
-        return
+    killed_tree = False
+    if sys.platform == "win32":
+        try:
+            killer = await asyncio.create_subprocess_exec(
+                "taskkill",
+                "/F",
+                "/T",
+                "/PID",
+                str(proc.pid),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            killed_tree = (await killer.wait()) == 0
+        except OSError:
+            pass
+    elif hasattr(os, "killpg"):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+            killed_tree = True
+        except ProcessLookupError:
+            return
+        except OSError:
+            pass
+
+    if not killed_tree:
+        try:
+            proc.kill()
+        except OSError:
+            return
     try:
         await proc.wait()
     except OSError:

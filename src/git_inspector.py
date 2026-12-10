@@ -164,6 +164,14 @@ def compute_tree_fingerprint(git_root: Path) -> str:
     return digest.hexdigest()
 
 
+def _truncated_diff_stat(git_root: Path, max_lines: int, *extra_args: str) -> str:
+    """Run `git diff --stat` with `extra_args` and return truncated output."""
+    proc = _run_git(git_root, "diff", *extra_args, "--stat")
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return ""
+    return _truncate_lines(proc.stdout.strip(), max_lines)
+
+
 def inspect_repository(target_path: Path, config: NadirConfig) -> GitContext:
     """Discover the repository, enforce uncommitted changes, and build a snapshot."""
     git_root = discover_git_root(target_path, config.git)
@@ -179,21 +187,9 @@ def inspect_repository(target_path: Path, config: NadirConfig) -> GitContext:
     untracked = _extract_untracked_files(porcelain)
     status_short = _truncate_lines(porcelain, config.auditor.max_status_lines_in_prompt)
 
-    diff_stat = ""
-    staged_diff_stat = ""
-    if has_head:
-        unstaged_proc = _run_git(git_root, "diff", "--stat")
-        if unstaged_proc.returncode == 0 and unstaged_proc.stdout.strip():
-            diff_stat = _truncate_lines(
-                unstaged_proc.stdout.strip(),
-                config.auditor.max_diff_stat_lines_in_prompt,
-            )
-        staged_proc = _run_git(git_root, "diff", "--cached", "--stat")
-        if staged_proc.returncode == 0 and staged_proc.stdout.strip():
-            staged_diff_stat = _truncate_lines(
-                staged_proc.stdout.strip(),
-                config.auditor.max_diff_stat_lines_in_prompt,
-            )
+    max_diff_lines = config.auditor.max_diff_stat_lines_in_prompt
+    diff_stat = _truncated_diff_stat(git_root, max_diff_lines) if has_head else ""
+    staged_diff_stat = _truncated_diff_stat(git_root, max_diff_lines, "--cached")
 
     fingerprint = compute_tree_fingerprint(git_root)
     return GitContext(
