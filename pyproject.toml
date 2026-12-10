@@ -9,12 +9,18 @@ description = "Automated uncommitted code-quality gate MCP server via Antigravit
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
     "mcp>=2.3.0,<3",
     "pydantic>=2.10,<3",
     "starlette>=0.46,<2",
     "uvicorn>=0.34,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2.0,<10",
+    "ruff>=0.17.6,<0.18",
 ]
 
 [project.urls]
@@ -31,7 +37,7 @@ package-dir = {"nadir" = "src"}
 nadir = ["config.toml", "PROMPT.md"]
 
 [tool.ruff]
-target-version = "py313"
+target-version = "py312"
 line-length = 500
 
 [tool.ruff.lint]

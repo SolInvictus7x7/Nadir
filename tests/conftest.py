@@ -8,6 +8,7 @@ import pytest
 
 from nadir.config import ENV_NADIR_HOME
 
+
 def init_git_repo(repo_dir: Path, *, with_initial_commit: bool = True) -> Path:
     """Initialize a real Git repository in `repo_dir` with local test identity."""
     repo_dir.mkdir(parents=True, exist_ok=True)
@@ -29,6 +30,7 @@ def init_git_repo(repo_dir: Path, *, with_initial_commit: bool = True) -> Path:
             check=True,
         )
     return repo_dir.resolve()
+
 
 @pytest.fixture(autouse=True)
 def isolate_nadir_home(

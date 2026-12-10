@@ -2,17 +2,17 @@
 
 ## Gemini tokens are dirt cheap. Let's use them.
 
-Nadir is a local MCP server and CLI tool (`nad`) that acts as an automated code-quality gate before a coding agent finishes a task. Works with **any** MCP-compatible coding agent (Claude Code, Codex, Cursor, Antigravity, etc.), while using Antigravity CLI (`agy`) to run a read-only Gemini auditor.
+Nadir is a local MCP server and CLI tool (`nad`) that acts as an automated code-quality gate before a coding agent finishes a task. Works with **any** MCP-compatible coding agent, while using Antigravity CLI (`agy`) to run a read-only Gemini auditor.
 
-When an agent edits or adds code, it calls Nadir's single `audit` tool. Nadir verifies that the registered Git repository has uncommitted changes and spawns a read-only Gemini auditor through `agy`. The auditor inspects uncommitted diffs and files against repository context and returns either `APPROVED` or `REJECTED` with 1 to 2 paragraphs of concrete fixes required.
+When an agent edits or adds code, it calls Nadir's single `audit` tool. Nadir verifies that the registered Git repository has uncommitted changes and spawns a read-only Gemini auditor through `agy`. The auditor inspects uncommitted diffs and files against repository context and returns either `APPROVED` or `REJECTED` with 1 to 2 paragraphs of concrete fixes required. By default, it rejects orphaned or duplicate types and functions, repeated code blocks, convoluted logic, and lazy error or type suppressions (such as `as any` or `# type: ignore`), ignoring pre-existing committed code.
 
 ---
 
 ## Requirements
 
-- **Python:** 3.13 or newer
+- **Python:** 3.12 or newer
 - **Git**
-- **Antigravity CLI (`agy`):** installed and signed in (`agy` interactive login completed once)
+- **[Antigravity CLI](https://antigravity.google) (`agy`):** installed and signed in (`agy` interactive login completed once)
 
 ---
 
@@ -36,12 +36,13 @@ Install `nad` globally straight from GitHub:
   pip install git+https://github.com/solinvictus7x7/Nadir.git
   ```
 
-To upgrade later (your `~/.nadir/` customizations are preserved):
-```bash
-uv tool upgrade nadir
-# or: pipx upgrade nadir
-# or: pip install --upgrade git+https://github.com/solinvictus7x7/Nadir.git
-```
+---
+
+## Workflow
+
+1. Run `nad serve` in the background.
+2. Run `nad listen` inside whichever Git repository you are currently working on.
+3. Code with your agent — it calls `audit` automatically before finishing.
 
 ---
 
@@ -86,7 +87,7 @@ Cursor, Windsurf, Cline, VS Code, etc.:
 ```
 
 #### Antigravity
-Add the following server entry (also available in `templates/mcp_config.json`) into your global Antigravity MCP configuration file (`~/.gemini/config/mcp_config.json`):
+Add the following server entry into your global Antigravity MCP configuration file (`~/.gemini/config/mcp_config.json`):
 
 ```json
 {
@@ -108,11 +109,9 @@ Add the following server entry (also available in `templates/mcp_config.json`) i
 - **`timeoutSeconds: -1`** turns off Antigravity's default 3-minute client cutoff so `auditor.timeout_seconds` in `~/.nadir/config.toml` (default `900` seconds / 15 minutes) controls audit duration from a single place.
 - **`eager: true`** pre-registers the single `audit` tool so the coding agent calls it in one turn.
 
-> **Note:** If you open Antigravity before starting `nad serve`, Antigravity may mark the `nadir` server as disconnected until you run **Restart** in `/mcp` (CLI) or **Customizations > Installed > MCP Servers > Restart** (App/IDE).
-
 ### 2. Add the Main-Agent Rule
 
-Add the following rule (also available in `templates/nadir_rules_template.md`) into your agent's global or workspace rules (for example `CLAUDE.md`, `AGENTS.md`, `.cursor/rules/`, or `~/.gemini/config/GEMINI.md`):
+Add the following rule into your agent's global or workspace rules (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules/`, or `~/.gemini/config/GEMINI.md`):
 
 ```markdown
 # Nadir Code Quality Gate
@@ -153,7 +152,7 @@ Prints whether `nad serve` is reachable, which Git repository is currently regis
 nad audit here
 nad audit path/to/repo --comments "Refactored token parser"
 ```
-Runs the exact same pre-flight checks and read-only auditor pipeline directly from your terminal.
+Runs the exact same pre-flight checks and read-only auditor pipeline directly from your terminal (exits `0` on `APPROVED`, `2` on `REJECTED`, `1` on `ERROR`).
 
 ---
 
@@ -172,28 +171,15 @@ On first run, `nad` automatically creates `~/.nadir/` seeded with the default co
 Nadir enforces auditor restrictions in code rather than relying on prompt instructions alone:
 
 1. **Pre-flight gates:** Refuses to spawn an auditor when no project is listening, no Git repository exists, multiple nested repositories make the target ambiguous, or the working tree has no uncommitted changes.
-2. **Cross-process running-audit lock:** A shared Operating System file lock in the system temporary folder blocks overlapping or recursive audits across both `nad serve` and manual `nad audit` runs.
+2. **Cross-process running-audit lock:** Blocks overlapping or recursive audits across both `nad serve` and manual `nad audit` runs.
 3. **Per-session `--settings` containment:** Every `agy` auditor process runs with a temporary settings profile that forces default review mode, disables slash commands, blocks outside-workspace access, denies all file writes (`write_file(*)`), denies all MCP tools (`mcp(*)`), denies web access, denies non-`git` and mutating `git` commands, and allows only read-only `git` inspection commands and `read_file`.
 
 ---
 
 ## Development & Testing
 
-Clone the repository, create a virtual environment, and install Nadir in editable mode with development dependencies inside `.venv`:
-
-- **Windows (PowerShell):**
-  ```powershell
-  python -m venv .venv
-  .\.venv\Scripts\pip install -e . -r requirements-dev.txt
-  ```
-- **macOS / Linux:**
-  ```bash
-  python -m venv .venv
-  ./.venv/bin/pip install -e . -r requirements-dev.txt
-  ```
-
-Run the linter and fast offline test suite (with `.venv` activated, or via `.venv/Scripts/` / `.venv/bin/`):
 ```bash
+pip install -e ".[dev]"
 ruff check src tests
 pytest
 ```
